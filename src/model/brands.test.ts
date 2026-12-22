@@ -99,6 +99,20 @@ describe('NewAge behaves as before', () => {
     const d = design({ items: [naItem({ catalogId: 'out-fridge', h: 32 })] });
     expect(counterHeightFor(d.items[0])).toBe(34.5);
   });
+
+  it('a fridge opening between lowered cabinets follows their counter down', () => {
+    const d = design({
+      items: [
+        naItem({ id: 'a', catalogId: 'base-2door', x: 0, h: 30 }),
+        naItem({ id: 'b', catalogId: 'out-fridge', x: 30, h: 30 }),
+        naItem({ id: 'c', catalogId: 'trim-endcap', x: 54, h: 30 }),
+      ],
+    });
+    const fridge = d.items.find((i) => i.id === 'b')!;
+    expect(counterHeightFor(fridge, d.items)).toBe(30);
+    // alone (no flush neighbour) it still keeps the standard counter height
+    expect(counterHeightFor(fridge)).toBe(34.5);
+  });
 });
 
 describe('NewAge catalog additions', () => {

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
-import type { ApplianceBrands, ApplianceItem, Design, DimOverride, HandleItem, KitchenType, LayoutKind, Measurement, ModelAligns, Opening, OpeningKind, PanelRates, Pergola, PlacedItem, ProductLine, RoughIn, RoughInKind, Wall } from '../model/types';
+import type { ApplianceBrands, ApplianceItem, CatalogItem, Design, DimOverride, HandleItem, KitchenType, LayoutKind, Measurement, ModelAligns, Opening, OpeningKind, PanelRates, Pergola, PlacedItem, ProductLine, RoughIn, RoughInKind, Wall } from '../model/types';
 import { FINISHES, BAR_DEPTH, BAR_NOSE, BAR_OVERHANG, BAR_RISE, BASE_H, CATALOG, COUNTER_OVERHANG, COUNTER_T, DEFAULT_RATES, DRAWER_FRONT_CHARGE, DRAWER_MIN_D, TOEKICK_H, bridgesCounter, catalogById, drawerFrontCount, findCatalog, frontExtraD, doorStylesFor, finishesForLine, hasStorageDrawer, maxTraysFor, takesAppliedEnds, takesWaterfall } from '../model/catalog';
 import { LINER_CABINET_CLEARANCE } from '../model/appliances';
 import { polyArea } from '../model/counterShape';
@@ -445,7 +445,7 @@ export function counterEndHidden(floorItems: PlacedItem[], edgeX: number, side: 
     const oEdge = side === 'left' ? o.x + footprintW(o) : o.x;
     if (Math.abs(oEdge - edgeX) >= 0.75) return false;
     const c = catalogById(o.catalogId);
-    const top = (c.lane === 'upper' ? o.mount : 0) + (bridgesCounter(c) ? counterHeightFor(o) : o.h);
+    const top = (c.lane === 'upper' ? o.mount : 0) + (bridgesCounter(c) ? counterHeightFor(o, floorItems) : o.h);
     return top >= runH - 0.01;
   });
 }
@@ -535,19 +535,38 @@ export function itemOnIsland(design: Design, it: PlacedItem): boolean {
   return design.walls.find((w) => w.id === it.wallId)?.ghost ?? false;
 }
 
+/** Undercounter appliance openings (fridges, ice makers): the counter runs
+ *  over them rather than stepping down to the unit. */
+export function isCounterOpening(cat: CatalogItem): boolean {
+  return cat.applianceCat === 'fridge' || cat.applianceCat === 'icemaker';
+}
+
 /**
  * The height a counter run passes over this item at. Undercounter appliance
  * openings (fridges, ice makers) auto-size to the unit, which is usually
- * shorter than counter height — the counter still runs across at the standard
- * BASE_H with the gap showing underneath, instead of stepping down to the
- * appliance (or breaking the neighbouring run).
+ * shorter than counter height — the counter still runs across with the gap
+ * showing underneath, instead of stepping down to the appliance (or breaking
+ * the neighbouring run). When the wall's floor items are given, an opening
+ * follows the tallest non-opening counter cabinet flush against either side
+ * (so a lowered run with a fridge in the middle stays level); with no such
+ * neighbour it sits at the brand's standard base height.
  */
-export function counterHeightFor(it: PlacedItem): number {
+export function counterHeightFor(it: PlacedItem, floorItems?: PlacedItem[]): number {
   const cat = catalogById(it.catalogId);
-  const opening = cat.applianceCat === 'fridge' || cat.applianceCat === 'icemaker';
+  if (!isCounterOpening(cat)) return it.h;
+  if (floorItems) {
+    const fpw = footprintW(it);
+    const beside = floorItems.filter((o) => {
+      if (o.id === it.id || o.wallId !== it.wallId) return false;
+      const c = catalogById(o.catalogId);
+      if (c.lane !== 'floor' || !bridgesCounter(c) || isCounterOpening(c) || c.front === 'filler') return false;
+      return Math.abs(o.x + footprintW(o) - it.x) < 0.75 || Math.abs(o.x - (it.x + fpw)) < 0.75;
+    });
+    if (beside.length) return Math.max(it.h, ...beside.map((o) => o.h));
+  }
   // the brand's own base height: NewAge bases stand at 34.25″, not EXT's 34.5″
   const std = brandOf(cat.line).baseHeight;
-  return opening && it.h <= std + 0.01 ? std : it.h;
+  return it.h <= std + 0.01 ? std : it.h;
 }
 
 /** Height of an applied end/back panel on this cabinet: its height (plus the
@@ -902,7 +921,7 @@ export function counterAreaSqft(design: Design): number {
     for (const it of floor) {
       const c = catalogById(it.catalogId);
       if (!c.counter) continue;
-      const drop = counterHeightFor(it) + cT;
+      const drop = counterHeightFor(it, floor) + cT;
       // seating-overhang islands: the waterfall wraps the back overhang too
       const wfBack = wall.ghost && wall.seatingOverhang && !c.barHeight ? (it.d + it.outset) / 2 : 0;
       const depth = it.d + it.outset + COUNTER_OVERHANG + wfBack;

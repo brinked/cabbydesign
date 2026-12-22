@@ -47,9 +47,10 @@ function counterRuns3d(items: PlacedItem[], bridge: boolean): Array<{ x1: number
     .sort((a, b) => a.x - b.x);
   const runs: Array<{ x1: number; x2: number; d: number; h: number }> = [];
   for (const it of tops) {
-    // Undercounter appliances (fridges/ice makers) keep the counter at the
-    // standard height passing over them — the gap shows underneath.
-    const h = counterHeightFor(it);
+    // Undercounter appliances (fridges/ice makers) follow their flush
+    // neighbours' counter height (standard height when alone) — the gap
+    // shows underneath.
+    const h = counterHeightFor(it, items);
     const fd = it.d + it.outset + frontExtraD(catalogById(it.catalogId));
     const last = runs[runs.length - 1];
     // Merge only with an adjacent cabinet of the same height — a height change

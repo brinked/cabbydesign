@@ -25,8 +25,9 @@ function counterRuns(items: PlacedItem[], bridge: boolean): Array<{ x1: number; 
     .sort((a, b) => a.x - b.x);
   const runs: Array<{ x1: number; x2: number; h: number }> = [];
   for (const it of tops) {
-    // undercounter appliances keep the counter at standard height over them
-    const h = counterHeightFor(it);
+    // undercounter appliances follow their flush neighbours' counter height
+    // (standard height when they stand alone)
+    const h = counterHeightFor(it, items);
     const last = runs[runs.length - 1];
     if (last && it.x <= last.x2 + (bridge ? 60 : 0.2) && Math.abs(last.h - h) < 0.01) last.x2 = Math.max(last.x2, it.x + footprintW(it));
     else runs.push({ x1: it.x, x2: it.x + footprintW(it), h });
