@@ -7,7 +7,7 @@ import { useSession } from '../state/session';
 import { resolveItemFinish } from '../model/brands';
 import { countertopById } from '../model/countertops';
 import { cornerCounterExtend, isReserveExempt, type CornerReserve } from '../model/geometry';
-import { backsplashSpans, barRiserFor, counterHeightFor, footprintW, laneItems, openingClash, reservesFor, roughInBand, roughInConflict, roughInHost, spaceLeft, useStore } from '../state/store';
+import { backsplashSpans, barRiserFor, counterEndHidden, counterHeightFor, footprintW, laneItems, openingClash, reservesFor, roughInBand, roughInConflict, roughInHost, spaceLeft, useStore } from '../state/store';
 import { grillCutout } from '../three/cabinet3d';
 import { hasModel } from '../three/models';
 import { ElevationCabinet } from './CabinetImage';
@@ -424,8 +424,9 @@ export function WallElevationSvg({
       {runs.map((r, i) => {
         // Overhang only exposed ends — keep flush where a neighbour abuts so the
         // counter doesn't cut over an adjoining cabinet of a different height.
-        const leftAbut = floorItems.some((o) => Math.abs(o.x + footprintW(o) - r.x1) < 0.75);
-        const rightAbut = floorItems.some((o) => Math.abs(o.x - r.x2) < 0.75);
+        // a shorter neighbour leaves the end exposed: keep the nose overhang
+        const leftAbut = counterEndHidden(floorItems, r.x1, 'left', r.h);
+        const rightAbut = counterEndHidden(floorItems, r.x2, 'right', r.h);
         // At an owned dead corner the counter runs to the wall end (matches 3D).
         const ext = cornerCounterExtend(wall, design.walls, design.items, design.cornerOverrides);
         const fillStart = ext.start && r.x1 <= reserve.start + 1;

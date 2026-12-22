@@ -3,7 +3,7 @@
 // numbers can be unit-tested and reused (report, order email, quote request).
 import type { CatalogPrefs, DealerPrefs } from '../api/client';
 import type { ApplianceBrands, ApplianceItem, CatalogItem, Design, HandleItem, PanelRates } from './types';
-import { ALL_FINISHES, MAX_PANEL_W, catalogById, doorStyleLabel as styleLabel, handleCount } from './catalog';
+import { ALL_FINISHES, MAX_PANEL_W, catalogById, doorStyleLabel as styleLabel, drawerFrontCount, handleCount } from './catalog';
 import { brandOf, itemFinishId, skuFor, skuVariantFor } from './brands';
 import { money } from './pricing';
 import { appliancePrice } from './appliances';
@@ -115,7 +115,9 @@ export function computeQuote(input: QuoteInput) {
   const lineName = (cat: CatalogItem, it: (typeof design.items)[number]) => {
     // made-to-order catalog units carry the maker's SKU for their size
     if (cat.sku) return `${cat.name} · ${skuFor(cat, it)}`;
-    if (!cat.skuPricing) return cat.name;
+    // door-to-drawer swap on grill/griddle/burner cabinets
+    const swap = it.drawerFront && drawerFrontCount(cat.front) > 0 ? ` (${drawerFrontCount(cat.front, it.drawerRows)}-drawer)` : '';
+    if (!cat.skuPricing) return cat.name + swap;
     const fid = itemFinishId(design, it, cat);
     const nv = skuVariantFor(cat, fid);
     const f = ALL_FINISHES.find((x) => x.id === fid);

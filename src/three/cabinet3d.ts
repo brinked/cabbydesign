@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BAR_DEPTH, BAR_NOSE, BAR_OVERHANG, BAR_RISE, BASE_H, MAX_PANEL_W, COUNTER_OVERHANG, COUNTER_T, TOEKICK_H, takesAppliedEnds } from '../model/catalog';
+import { BAR_DEPTH, BAR_NOSE, BAR_OVERHANG, BAR_RISE, BASE_H, MAX_PANEL_W, COUNTER_OVERHANG, COUNTER_T, PANTRY_TWO_DOOR_OVER, TOEKICK_H, takesAppliedEnds } from '../model/catalog';
 import { brandOf } from '../model/brands';
 import type { CatalogItem, DoorStyle, FinishOption, HingeSide, ModelAlign } from '../model/types';
 import { countertopById, DEFAULT_COUNTERTOP, type Countertop } from '../model/countertops';
@@ -482,6 +482,11 @@ export interface CabDims {
   style: DoorStyle;
   endL: boolean;
   endR: boolean;
+  /** Grill/griddle/burner cabinets: drawers in place of the doors — full-width
+   *  stacked on the 2-door front, a set per side on the 4-door. */
+  drawerFront?: boolean;
+  /** Drawer rows in that swap (1 or 2; default 2). */
+  drawerRows?: 1 | 2;
   /** Finished applied panel(s) on the back (islands) — auto, split at ≤48". */
   backPanel?: boolean;
   /** Applied end panels stay plain slabs (no routed design) — bar cabinets. */
@@ -1630,11 +1635,21 @@ export function buildCabinetLocal(cat: CatalogItem, dims: CabDims, mats: CabMats
         const applH = isGrill || isBurner ? (hasModel('grill') || (dims.modelKey && hasModel(dims.modelKey)) ? 6 : 9) : 7;
         const apronH = 4.5;
         const doorH = fh - applH - apronH - GAP * 2;
-        if (cat.front === 'grilldrawer') {
-          // two full-width stacked drawers fill the door zone
-          const rh = (doorH - GAP) / 2;
-          fronts.push({ dx: 0, dy: -fh / 2 + rh + GAP + rh / 2, w: fw, h: rh, handle: 'h-center' });
-          fronts.push({ dx: 0, dy: -fh / 2 + rh / 2, w: fw, h: rh, handle: 'h-center' });
+        // drawer swap rows: 2 stacked by default, 1 tall drawer when the
+        // cabinet is too short for two (grilldrawer is always the pair)
+        const rows = cat.front === 'grilldrawer' ? 2 : dims.drawerRows ?? 2;
+        if (cat.front === 'grilldrawer' || (dims.drawerFront && (cat.front === 'grill' || cat.front === 'griddle' || cat.front === 'burner'))) {
+          // full-width stacked drawers fill the door zone (side/power
+          // burners take the same swap)
+          const rh = (doorH - GAP * (rows - 1)) / rows;
+          for (let r = 0; r < rows; r++) fronts.push({ dx: 0, dy: -fh / 2 + r * (rh + GAP) + rh / 2, w: fw, h: rh, handle: 'h-center' });
+        } else if (dims.drawerFront && (cat.front === 'grill4' || cat.front === 'griddle4')) {
+          // 4-door swap: a stacked set per side, split on the centre line
+          const rh = (doorH - GAP * (rows - 1)) / rows;
+          for (const sx of [-1, 1]) {
+            const dx = sx * (half / 2 + GAP / 2);
+            for (let r = 0; r < rows; r++) fronts.push({ dx, dy: -fh / 2 + r * (rh + GAP) + rh / 2, w: half, h: rh, handle: 'h-center' });
+          }
         } else if (cat.front === 'grill4' || cat.front === 'griddle4') {
           // two double-door pairs: handles meet in the middle of each pair
           const n = 4;
@@ -1783,6 +1798,14 @@ export function buildCabinetLocal(cat: CatalogItem, dims: CabDims, mats: CabMats
         // door design onto a few inches of width reads as a mistake. Plain
         // slab in the cabinet finish, like the real part.
         fronts.push({ dx: 0, dy: 0, w: fw, h: fh, handle: 'none', slab: true });
+        break;
+      case 'pantry':
+        // one tall door up to PANTRY_TWO_DOOR_OVER (the hinge toggle picks
+        // its handle side), a pair past it — matches the elevation drawing
+        if (w > PANTRY_TWO_DOOR_OVER) {
+          fronts.push({ dx: -half / 2 - GAP / 2, dy: 0, w: half, h: fh, handle: 'v-right' });
+          fronts.push({ dx: half / 2 + GAP / 2, dy: 0, w: half, h: fh, handle: 'v-left' });
+        } else fronts.push({ dx: 0, dy: 0, w: fw, h: fh, handle: oneDoorHandle });
         break;
       default:
         fronts.push({ dx: 0, dy: 0, w: fw, h: fh, handle: oneDoorHandle });

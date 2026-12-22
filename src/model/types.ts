@@ -346,6 +346,13 @@ export interface PlacedItem {
   finR?: boolean;
   /** Pull-out trays added inside this cabinet (0..maxTrays). */
   trays: number;
+  /** Grill/griddle/burner cabinets: drawers in place of the doors under the
+   *  appliance (+DRAWER_FRONT_CHARGE per drawer). */
+  drawerFront?: boolean;
+  /** Drawer rows in that swap: 1 (one tall drawer — for height-limited
+   *  cabinets) or 2 (default, stacked). The 4-door fronts carry that many
+   *  rows per side. */
+  drawerRows?: 1 | 2;
   /** Appliance chosen for this cabinet (appliance-housing cabinets only). */
   appliance?: ApplianceSelection;
   /** Countertop waterfall edge down the left/right side (run ends only). */

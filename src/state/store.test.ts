@@ -160,6 +160,42 @@ describe('placing cabinets', () => {
     expect(store().addItem(wallId(), 'base-2door')).toBe(false);
     expect(store().design.items).toHaveLength(0);
   });
+
+  it('stacks a wall cabinet raised clear above another, packs it beside one at an overlapping height', () => {
+    expect(store().addItem(wallId(), 'wall-2door')).toBe(true);
+    expect(store().addItem(wallId(), 'wall-2door')).toBe(true);
+    const [a, b] = [...store().design.items].sort((x, y) => x.x - y.x);
+    // raised right on top of the first → stays over it, no sideways push
+    // (a stripped ¾″ auto end may leave it a hair off the wall start)
+    store().updateItem(b.id, { mount: a.mount + a.h, x: a.x });
+    const b2 = store().design.items.find((i) => i.id === b.id)!;
+    expect(b2.x).toBeLessThan(a.x + 1);
+    // overlapping heights → packed apart again
+    store().updateItem(b.id, { mount: a.mount + 10, x: a.x });
+    const b3 = store().design.items.find((i) => i.id === b.id)!;
+    expect(b3.x).toBeGreaterThanOrEqual(a.x + footprintW(a) - 0.001);
+  });
+
+  it('caps pull-out trays at 40" wide and drops them for drawer fronts', () => {
+    expect(store().addItem(wallId(), 'out-grill')).toBe(true);
+    const g = store().design.items[0];
+    store().updateItem(g.id, { trays: 2 });
+    expect(store().design.items[0].trays).toBe(2);
+    store().updateItem(g.id, { w: 44 });
+    expect(store().design.items[0].catalogId).toBe('out-grill4');
+    expect(store().design.items[0].trays).toBe(0);
+    store().updateItem(g.id, { w: 36, trays: 2 });
+    expect(store().design.items[0].trays).toBe(2);
+    store().updateItem(g.id, { drawerFront: true });
+    expect(store().design.items[0].trays).toBe(0);
+  });
+
+  it('bills the door-to-drawer swap per drawer, one or two rows', () => {
+    const d = design();
+    const base = itemPrice(d, item({ catalogId: 'out-grill', w: 36, d: 27 }), {}).cabinet;
+    expect(itemPrice(d, item({ catalogId: 'out-grill', w: 36, d: 27, drawerFront: true }), {}).cabinet).toBeCloseTo(base + 400, 2);
+    expect(itemPrice(d, item({ catalogId: 'out-grill', w: 36, d: 27, drawerFront: true, drawerRows: 1 }), {}).cabinet).toBeCloseTo(base + 200, 2);
+  });
 });
 
 describe('history', () => {

@@ -1,5 +1,5 @@
 import type { CatalogItem, FinishOption, HingeSide, OpeningKind, RoughInKind } from '../model/types';
-import { COUNTER_T, TOEKICK_H } from '../model/catalog';
+import { COUNTER_T, PANTRY_TWO_DOOR_OVER, TOEKICK_H } from '../model/catalog';
 import { brandOf } from '../model/brands';
 import { SLIDER_4PANEL_MIN_W } from '../three/models';
 
@@ -351,10 +351,15 @@ export interface FrontProps {
   h: number;
   fin: FinishOption;
   hinge?: HingeSide;
+  /** Grill/griddle/burner cabinets: drawers in place of the doors (stacked,
+   *  or a set per side on the 4-door fronts). */
+  drawerFront?: boolean;
+  /** Drawer rows in that swap (1 or 2; default 2). */
+  drawerRows?: 1 | 2;
 }
 
 /** Elevation (front) rendering of a cabinet/appliance, origin at carcass top-left. */
-export function CabinetFront({ cat, w, h, fin, hinge = 'left' }: FrontProps) {
+export function CabinetFront({ cat, w, h, fin, hinge = 'left', drawerFront, drawerRows = 2 }: FrontProps) {
   const floor = cat.lane === 'floor';
   const kick = floor && cat.category !== 'appliance' ? TOEKICK_H : 0;
   const fh = h - kick; // front (door/drawer) area height
@@ -452,6 +457,28 @@ export function CabinetFront({ cat, w, h, fin, hinge = 'left' }: FrontProps) {
           cy += rh;
           return el;
         })}
+      </g>
+    );
+  };
+
+  // 4-door drawer swap: a stacked drawer set per side, split on the centre.
+  const drawerPairs = (rows: number) => {
+    const dw = (w - gap * 3) / 2;
+    const rh = fh / rows;
+    return (
+      <g>
+        {[0, 1].map((col) =>
+          Array.from({ length: rows }, (_, row) => {
+            const dx = gap + col * (dw + gap);
+            const cy = row * rh;
+            return (
+              <g key={`${col}-${row}`}>
+                <Shaker x={dx} y={cy + gap} w={dw} h={rh - gap * 2} fin={fin} />
+                <BarHandle x={dx + dw / 2 - Math.min(5, dw / 4)} y={cy + rh / 2} len={Math.min(10, dw / 2)} />
+              </g>
+            );
+          })
+        )}
       </g>
     );
   };
@@ -612,11 +639,14 @@ export function CabinetFront({ cat, w, h, fin, hinge = 'left' }: FrontProps) {
       );
       break;
     case 'pantry': {
+      // one tall door up to PANTRY_TWO_DOOR_OVER (hinge side selectable),
+      // a pair past it — matches the 3D build
       const split = fh * 0.62;
+      const n = w > PANTRY_TWO_DOOR_OVER ? 2 : 1;
       front = (
         <g>
-          {doors(w >= 24 ? 2 : 1, 0, split)}
-          {doors(w >= 24 ? 2 : 1, split, fh - split)}
+          {doors(n, 0, split)}
+          {doors(n, split, fh - split)}
         </g>
       );
       break;
@@ -636,7 +666,7 @@ export function CabinetFront({ cat, w, h, fin, hinge = 'left' }: FrontProps) {
       break;
     case 'grill':
     case 'grill4':
-      front = doors(cat.front === 'grill4' ? 4 : 2);
+      front = drawerFront ? (cat.front === 'grill4' ? drawerPairs(drawerRows) : drawers(drawerRows, 0, fh, false)) : doors(cat.front === 'grill4' ? 4 : 2);
       gear = <GrillHead w={w} counter={cat.counter} />;
       break;
     case 'grilldrawer':
@@ -648,11 +678,11 @@ export function CabinetFront({ cat, w, h, fin, hinge = 'left' }: FrontProps) {
       break;
     case 'griddle':
     case 'griddle4':
-      front = doors(cat.front === 'griddle4' ? 4 : 2);
+      front = drawerFront ? (cat.front === 'griddle4' ? drawerPairs(drawerRows) : drawers(drawerRows, 0, fh, false)) : doors(cat.front === 'griddle4' ? 4 : 2);
       gear = <GriddleHead w={w} counter={cat.counter} />;
       break;
     case 'burner':
-      front = doors(1);
+      front = drawerFront ? drawers(drawerRows, 0, fh, false) : doors(1);
       gear = <BurnerLid w={w} counter={cat.counter} />;
       break;
     case 'propane':

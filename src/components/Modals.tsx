@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BASE_H, CATALOG, COUNTER_T, DRAWER_MIN_D, catalogById, catalogForDesign, categoryLabelsForLine, finishesForLine, takesAppliedEnds, takesWaterfall } from '../model/catalog';
+import { BASE_H, CATALOG, COUNTER_T, DRAWER_FRONT_CHARGE, DRAWER_MIN_D, PANTRY_TWO_DOOR_OVER, TRAY_MAX_W, catalogById, catalogForDesign, categoryLabelsForLine, drawerFrontCount, finishesForLine, maxTraysFor, takesAppliedEnds, takesWaterfall } from '../model/catalog';
 import { NumberField } from './NumberField';
 import { MODULAR_BRANDS, brandOf, closestFinish, itemFinishId, skuFor, skuVariantFor, unitFinishes } from '../model/brands';
 import { companyFinishes } from '../model/companyCatalog';
@@ -16,7 +16,7 @@ import {
   selectedApplianceWidth,
 } from '../model/appliances';
 import type { ApplianceItem, ApplianceSelection, CatalogItem, FrontKind, HandleItem, KitchenType, PlacedItem, ProductLine } from '../model/types';
-import { effectiveDims, footprintW, itemPrice, laneItems, largestOpening, openingFor, roughInConflict, sideExposed, spaceLeft, uid, useStore, widthPartners } from '../state/store';
+import { effectiveDims, footprintW, itemPrice, laneConflicts, laneItems, largestOpening, openingFor, roughInConflict, sideExposed, spaceLeft, uid, useStore, widthPartners } from '../state/store';
 import { api, ApiError, type DealerWithPrefs, type RestrictedBrands } from '../api/client';
 import { useIsConsumer, useSession } from '../state/session';
 import { removeItemWithUndo } from './actions';
@@ -26,6 +26,14 @@ import { useFinish } from './WallsView';
 import { fmtIn } from './svg';
 
 const HINGED_FRONTS: FrontKind[] = ['door1', 'doordrawer', 'burner', 'propane', 'blind', 'blindl', 'blindr', 'fridge', 'fridgep', 'corner', 'susan', 'sink1', 'sink1f'];
+
+/** Whether the cabinet carries a single hinged door at its CURRENT width —
+ *  the always-hinged fronts, plus the tall pantry up to 24" (a pair past it). */
+function hingeable(front: FrontKind, w: number): boolean {
+  if (HINGED_FRONTS.includes(front)) return true;
+  if (front === 'pantry') return w <= PANTRY_TWO_DOOR_OVER;
+  return false;
+}
 
 /** Cabinet appliance categories that house an insulated liner — these enforce
  *  the liner cutout-width + clearance rule (see LINER_CABINET_CLEARANCE). */
@@ -669,12 +677,15 @@ export function EditItemModal() {
   const minW = Math.max(dimRange.minW, Math.min(appMinW, maxW));
   const price = itemPrice(design, it, pricing);
   const island = wall.ghost;
-  const maxTrays = cat.maxTrays ?? 0;
+  // trays as configured: none past TRAY_MAX_W or once doors became drawers
+  const maxTrays = maxTraysFor(cat, it);
+  const traysBlocked = (cat.maxTrays ?? 0) > 0 && maxTrays === 0;
 
   // Free space beside this cabinet — up to the nearest lane-mate or the wall
   // end. Editing a side slides the cabinet, giving exact control over its
-  // distance from the wall edge or the neighbouring cabinet.
-  const laneMates = laneItems(design.items, it.wallId, cat.lane).filter((o) => o.id !== it.id);
+  // distance from the wall edge or the neighbouring cabinet. (Uppers stacked
+  // clear above/below this one aren't beside it.)
+  const laneMates = laneItems(design.items, it.wallId, cat.lane).filter((o) => o.id !== it.id && laneConflicts(o, it, cat.lane));
   // Advanced settings: fronts carrying a TOP drawer row / false front
   // whose height can be overridden per cabinet.
   const topRowFront = ['sink', 'sink1f', 'sinkdrawer', 'drawers3', 'drawers4', 'doordrawer', 'door2drawer', 'trashdrawer', 'propanedrawer', 'cooktop'].includes(cat.front);
@@ -872,6 +883,51 @@ export function EditItemModal() {
               onChange={(trays) => updateItem(it.id, trays > 0 && it.d < DRAWER_MIN_D ? { trays, d: DRAWER_MIN_D } : { trays })}
             />
           )}
+          {traysBlocked && (
+            <div className="stepper-row">
+              <span className="stepper-label">
+                Pull-out trays
+                <span className="stepper-note">
+                  {it.w > TRAY_MAX_W ? `not available over ${TRAY_MAX_W}″ wide (max tray width)` : 'not available with drawer fronts'}
+                </span>
+              </span>
+              <span className="stepper-note">—</span>
+            </div>
+          )}
+          {drawerFrontCount(cat.front) > 0 && (
+            <label
+              className="stepper-row"
+              style={{ cursor: 'pointer' }}
+              title={`Swaps the doors under the appliance for drawers — +$${DRAWER_FRONT_CHARGE} per drawer.`}
+            >
+              <span className="stepper-label">
+                Drawers instead of doors (+${drawerFrontCount(cat.front, it.drawerRows) * DRAWER_FRONT_CHARGE})
+                <span className="stepper-note">
+                  {drawerFrontCount(cat.front) === 4
+                    ? `${drawerFrontCount(cat.front, it.drawerRows)} drawers — ${(it.drawerRows ?? 2) === 1 ? 'one tall drawer' : 'a stacked pair'} per side`
+                    : `${drawerFrontCount(cat.front, it.drawerRows)} full-width ${(it.drawerRows ?? 2) === 1 ? 'tall drawer' : 'stacked drawers'}`}{' '}
+                  at ${DRAWER_FRONT_CHARGE} each
+                </span>
+              </span>
+              <input type="checkbox" checked={!!it.drawerFront} onChange={(e) => updateItem(it.id, { drawerFront: e.target.checked || undefined })} />
+            </label>
+          )}
+          {drawerFrontCount(cat.front) > 0 && it.drawerFront && (
+            <div className="stepper-row">
+              <span className="stepper-label">
+                Drawer rows
+                <span className="stepper-note">one tall drawer when the cabinet is too short for two</span>
+              </span>
+              <div className="seg">
+                <button className={(it.drawerRows ?? 2) === 1 ? 'seg-btn active' : 'seg-btn'} onClick={() => updateItem(it.id, { drawerRows: 1 })}>
+                  1 drawer
+                </button>
+                <button className={(it.drawerRows ?? 2) === 2 ? 'seg-btn active' : 'seg-btn'} onClick={() => updateItem(it.id, { drawerRows: undefined })}>
+                  2 drawers
+                </button>
+              </div>
+            </div>
+          )}
           <Stepper
             label={leftEdge > 0.001 ? 'Space left (to neighbor)' : 'Space left (to wall end)'}
             value={gapL}
@@ -892,7 +948,7 @@ export function EditItemModal() {
         <div className="stepper-list">
           {hasEndOptions && endRow('left')}
           {hasEndOptions && endRow('right')}
-          {HINGED_FRONTS.includes(cat.front) && (
+          {hingeable(cat.front, it.w) && (
             <div className="stepper-row">
               <span className="stepper-label">{cat.front === 'blind' ? 'Door side' : 'Hinge side'}</span>
               <div className="seg">

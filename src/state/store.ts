@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
 import type { ApplianceBrands, ApplianceItem, Design, DimOverride, HandleItem, KitchenType, LayoutKind, Measurement, ModelAligns, Opening, OpeningKind, PanelRates, Pergola, PlacedItem, ProductLine, RoughIn, RoughInKind, Wall } from '../model/types';
-import { FINISHES, BAR_DEPTH, BAR_NOSE, BAR_OVERHANG, BAR_RISE, BASE_H, CATALOG, COUNTER_OVERHANG, COUNTER_T, DEFAULT_RATES, DRAWER_MIN_D, TOEKICK_H, bridgesCounter, catalogById, findCatalog, frontExtraD, doorStylesFor, finishesForLine, hasStorageDrawer, takesAppliedEnds, takesWaterfall } from '../model/catalog';
+import { FINISHES, BAR_DEPTH, BAR_NOSE, BAR_OVERHANG, BAR_RISE, BASE_H, CATALOG, COUNTER_OVERHANG, COUNTER_T, DEFAULT_RATES, DRAWER_FRONT_CHARGE, DRAWER_MIN_D, TOEKICK_H, bridgesCounter, catalogById, drawerFrontCount, findCatalog, frontExtraD, doorStylesFor, finishesForLine, hasStorageDrawer, maxTraysFor, takesAppliedEnds, takesWaterfall } from '../model/catalog';
 import { LINER_CABINET_CLEARANCE } from '../model/appliances';
 import { polyArea } from '../model/counterShape';
 import { BRAND_ID_MIGRATE, brandForSavedLine, brandOf, itemFinishId, skuVariantFor, snapToSizes } from '../model/brands';
@@ -52,10 +52,20 @@ export function widthPartners(catalogId: string): { up?: string; down?: string }
  *  at or under it they revert to the 2-door version. Everything else passes. */
 function autoFourDoor(it: PlacedItem): PlacedItem {
   const up = FOUR_DOOR_UP[it.catalogId];
-  if (up && it.w > FOUR_DOOR_AT) return { ...it, catalogId: up };
+  if (up && it.w > FOUR_DOOR_AT) return clampTrays({ ...it, catalogId: up });
   const down = FOUR_DOOR_DOWN[it.catalogId];
-  if (down && it.w <= FOUR_DOOR_AT) return { ...it, catalogId: down };
-  return it;
+  if (down && it.w <= FOUR_DOOR_AT) return clampTrays({ ...it, catalogId: down });
+  return clampTrays(it);
+}
+
+/** Pull-out trays can't outgrow what the cabinet accepts as configured: a
+ *  cabinet widened past TRAY_MAX_W, or whose doors became drawers, loses
+ *  them (they'd be built wider than the shop's slides allow). */
+function clampTrays(it: PlacedItem): PlacedItem {
+  const cat = findCatalog(it.catalogId);
+  if (!cat) return it;
+  const cap = maxTraysFor(cat, it);
+  return (it.trays ?? 0) > cap ? { ...it, trays: cap } : it;
 }
 
 /** Catalog-size units (made only in listed widths/heights): pull an edited
@@ -418,6 +428,28 @@ export function laneItems(items: PlacedItem[], wallId: string, lane: 'floor' | '
     .sort((a, b) => a.x - b.x);
 }
 
+/** Whether two items in the same lane compete for the same run of wall.
+ *  Floor cabinets always do. Upper-lane items only when their heights off
+ *  the floor overlap — a wall cabinet raised clear above another (or a TV
+ *  above a hood) stacks over it instead of being packed beside it. */
+export function laneConflicts(a: { mount: number; h: number }, b: { mount: number; h: number }, lane: 'floor' | 'upper'): boolean {
+  if (lane === 'floor') return true;
+  return a.mount < b.mount + b.h - 0.01 && b.mount < a.mount + a.h - 0.01;
+}
+
+/** Whether a counter run's end at edgeX is hidden by a neighbour at least as
+ *  tall as the run (counter stays flush); a SHORTER neighbour (pedestal,
+ *  lowered cabinet) leaves the end exposed, so it keeps its nose overhang. */
+export function counterEndHidden(floorItems: PlacedItem[], edgeX: number, side: 'left' | 'right', runH: number): boolean {
+  return floorItems.some((o) => {
+    const oEdge = side === 'left' ? o.x + footprintW(o) : o.x;
+    if (Math.abs(oEdge - edgeX) >= 0.75) return false;
+    const c = catalogById(o.catalogId);
+    const top = (c.lane === 'upper' ? o.mount : 0) + (bridgesCounter(c) ? counterHeightFor(o) : o.h);
+    return top >= runH - 0.01;
+  });
+}
+
 const END_PANEL_T = 0.75;
 
 /** True when a window/door opening overlaps any cabinet on its wall (both
@@ -572,6 +604,8 @@ export function itemPrice(design: Design, it: PlacedItem, pricing: Record<string
   const panelH = panelHeight(design, it);
   const sqft = (wIn: number) => (wIn * panelH) / 144;
   const trays = (it.trays ?? 0) * DEFAULT_RATES.tray;
+  // Grill/griddle/burner door-to-drawer swap: a flat charge per drawer on top of the formula.
+  const drawerUp = it.drawerFront ? drawerFrontCount(cat.front, it.drawerRows) * DRAWER_FRONT_CHARGE : 0;
   const rates = panelRates();
   const e = appliedEnds(it);
   const nEnds = (e.l ? 1 : 0) + (e.r ? 1 : 0);
@@ -585,11 +619,11 @@ export function itemPrice(design: Design, it: PlacedItem, pricing: Record<string
     FINISHES.find((f) => f.id === design.finishId)?.woodgrain && cat.front !== 'filler'
       ? (rates.woodgrainPerCab ?? 0)
       : 0;
-  const total = price + wg + trays + ends + back;
+  const total = price + wg + drawerUp + trays + ends + back;
   return {
-    // the woodgrain upcharge is part of the box: the report bills cabinet +
-    // trays, so leaving it out here dropped it from every report total
-    cabinet: round2(price + wg),
+    // the woodgrain upcharge and drawer swap are part of the box: the report
+    // bills cabinet + trays, so leaving them out here dropped them from totals
+    cabinet: round2(price + wg + drawerUp),
     trays: round2(trays),
     ends: round2(ends),
     back: round2(back),
@@ -632,13 +666,16 @@ export function spaceLeft(design: Design, wallId: string, lane: 'floor' | 'upper
  * width that actually matters for adding a cabinet, vs spaceLeft's running
  * total which can be split across gaps.
  */
-export function largestOpening(design: Design, wallId: string, lane: 'floor' | 'upper'): { x: number; w: number } {
+export function largestOpening(design: Design, wallId: string, lane: 'floor' | 'upper', band?: { mount: number; h: number }): { x: number; w: number } {
   const wall = design.walls.find((w) => w.id === wallId);
   if (!wall) return { x: 0, w: 0 };
   const r = lane === 'floor' ? reservesFor(design).get(wallId) ?? { start: 0, end: 0 } : { start: 0, end: 0 };
   const lo = r.start;
   const hi = wall.length - r.end;
+  // On the upper lane only items at the given height band stand in the way
+  // (a wall cabinet can go above or below one already there).
   const occ = laneItems(design.items, wallId, lane)
+    .filter((it) => !band || laneConflicts(it, band, lane))
     .map((it) => [it.x, it.x + footprintW(it)] as [number, number])
     .sort((a, b) => a[0] - b[0]);
   let best = { x: lo, w: 0 };
@@ -657,7 +694,7 @@ export function largestOpening(design: Design, wallId: string, lane: 'floor' | '
 }
 
 /** Where (and how wide) a given catalog item can be added on a wall lane. */
-export function openingFor(design: Design, wallId: string, cat: { front: string; lane: 'floor' | 'upper' }): { x: number; w: number } {
+export function openingFor(design: Design, wallId: string, cat: { front: string; lane: 'floor' | 'upper'; mount?: number; h?: number }): { x: number; w: number } {
   // corner/blind cabinets drop into a reserved dead-corner zone (start or end)
   if (cat.front === 'corner' || cat.front === 'susan' || cat.front === 'blind' || cat.front === 'blindl' || cat.front === 'blindr') {
     const wall = design.walls.find((w) => w.id === wallId);
@@ -676,7 +713,8 @@ export function openingFor(design: Design, wallId: string, cat: { front: string;
     const cursor = lane.reduce((m, it) => Math.max(m, it.x + footprintW(it)), 0);
     return { x: cursor, w: wall.length - cursor };
   }
-  return largestOpening(design, wallId, cat.lane);
+  // uppers: only items at the new cabinet's own height band are in the way
+  return largestOpening(design, wallId, cat.lane, cat.lane === 'upper' && cat.h != null ? { mount: cat.mount ?? 0, h: cat.h } : undefined);
 }
 
 /**
@@ -684,9 +722,12 @@ export function openingFor(design: Design, wallId: string, cat: { front: string;
  * stays on the wall, and non-corner cabinets stay out of reserved corner
  * zones. Order is preserved from x.
  */
-function packLane(items: PlacedItem[], wallLength: number, lo: number, hi: number, activeId?: string): void {
+function packLane(items: PlacedItem[], wallLength: number, lo: number, hi: number, activeId?: string, lane: 'floor' | 'upper' = 'floor'): void {
   const sorted = [...items].sort((a, b) => a.x + footprintW(a) / 2 - (b.x + footprintW(b) / 2));
   const exempt = (it: PlacedItem) => isReserveExempt(catalogById(it.catalogId));
+  // Upper-lane items stacked clear above/below one another don't compete for
+  // the same run of wall, so they never push each other sideways.
+  const clash = (a: PlacedItem, b: PlacedItem) => laneConflicts(a, b, lane);
   // A dragged cabinet YIELDS to the row instead of bulldozing it: it fits into
   // the gap at its drop position (snapping flush against either neighbour —
   // symmetric left/right). Its slot in the row follows its centre, so dragging
@@ -697,8 +738,9 @@ function packLane(items: PlacedItem[], wallLength: number, lo: number, hi: numbe
   if (active) {
     const fpwA = footprintW(active);
     const k = sorted.indexOf(active);
-    const prev = sorted[k - 1];
-    const next = sorted[k + 1];
+    // nearest neighbours that actually compete with it for wall space
+    const prev = sorted.slice(0, k).reverse().find((o) => clash(o, active));
+    const next = sorted.slice(k + 1).find((o) => clash(o, active));
     const itemLo = exempt(active) ? 0 : lo;
     const itemHi = exempt(active) ? wallLength : hi;
     const loEdge = Math.max(itemLo, prev ? prev.x + footprintW(prev) : 0);
@@ -723,20 +765,22 @@ function packLane(items: PlacedItem[], wallLength: number, lo: number, hi: numbe
     // sweeps below push the rest to make room
     active.x = loEdge;
   }
-  // Left-to-right sweep
-  let cursor = 0;
-  for (const it of sorted) {
+  // Left-to-right sweep: each item clears the right edge of every earlier
+  // item it competes with (stacked uppers are skipped)
+  for (let i = 0; i < sorted.length; i++) {
+    const it = sorted[i];
     const itemLo = exempt(it) ? 0 : lo;
+    let cursor = 0;
+    for (let j = 0; j < i; j++) if (clash(sorted[j], it)) cursor = Math.max(cursor, sorted[j].x + footprintW(sorted[j]));
     it.x = Math.max(it.x, itemLo, cursor);
-    cursor = it.x + footprintW(it);
   }
   // Right-to-left sweep: pull back inside the wall / reserve bounds
-  let limit = Infinity;
   for (let i = sorted.length - 1; i >= 0; i--) {
     const it = sorted[i];
     const itemHi = exempt(it) ? wallLength : hi;
+    let limit = Infinity;
+    for (let j = i + 1; j < sorted.length; j++) if (clash(sorted[j], it)) limit = Math.min(limit, sorted[j].x);
     it.x = Math.max(0, Math.min(it.x, itemHi - footprintW(it), limit - footprintW(it)));
-    limit = it.x;
   }
 }
 
@@ -746,7 +790,7 @@ function packAll(design: Design, activeId?: string): void {
   for (const wall of design.walls) {
     const r = reserves.get(wall.id) ?? { start: 0, end: 0 };
     packLane(laneItems(design.items, wall.id, 'floor'), wall.length, r.start, wall.length - r.end, activeId);
-    packLane(laneItems(design.items, wall.id, 'upper'), wall.length, 0, wall.length, activeId);
+    packLane(laneItems(design.items, wall.id, 'upper'), wall.length, 0, wall.length, activeId, 'upper');
   }
 }
 
@@ -1322,7 +1366,9 @@ export function stashForRecovery(design: unknown, reason: unknown): void {
  *  the app on every reload. */
 function safeLoad(raw: Design): Design {
   try {
-    return withPack(normalizeDesign(raw));
+    const d = normalizeDesign(raw);
+    // trays saved before the width cap / drawer-swap rule still obey it
+    return withPack({ ...d, items: d.items.map(clampTrays) });
   } catch (err) {
     console.error('Saved design could not be loaded — starting fresh', err);
     stashForRecovery(raw, err);

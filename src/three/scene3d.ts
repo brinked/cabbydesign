@@ -7,9 +7,33 @@ import { flooringById } from '../model/flooring';
 import { pergolaColorHex, pergolaColumns, pergolaModelInfo } from '../model/pergola';
 import type { ApplianceItem, Design, FinishOption, ModelAligns, OpeningKind, Pergola, PlacedItem, Wall } from '../model/types';
 import { resolveItemFinish } from '../model/brands';
-import { backsplashSpans, barRiserFor, counterHeightFor, footprintW, laneItems, reservesFor, useStore } from '../state/store';
+import { backsplashSpans, barRiserFor, counterEndHidden, counterHeightFor, footprintW, laneItems, reservesFor, useStore } from '../state/store';
+import type { CounterPt } from '../model/counterShape';
 import { SLIDER_4PANEL_MIN_W, fitModelBox, hasModel, libTexture, namedHandleKey, onModelsLoaded, requestModel, sliderModelKey } from './models';
 import { CORNER_RETURN, END_PANEL_T, MAX_PANEL_W, box, buildCabinetLocal, canvasTexture, cornerChamfer, createMats, disposeMats, facePattern, grillCutout, isSinkFront, sinkBasin } from './cabinet3d';
+
+/** Clip a wall-local counter polygon to the band lo ≤ x ≤ hi
+ *  (Sutherland–Hodgman against the two vertical edges). */
+function clipPolyX(poly: CounterPt[], lo: number, hi: number): CounterPt[] {
+  const clip = (pts: CounterPt[], inside: (p: CounterPt) => boolean, xEdge: number): CounterPt[] => {
+    const out: CounterPt[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      const ia = inside(a);
+      const ib = inside(b);
+      const cross = () => ({ x: xEdge, z: a.z + ((b.z - a.z) * (xEdge - a.x)) / (b.x - a.x) });
+      if (ia && ib) out.push(b);
+      else if (ia && !ib) out.push(cross());
+      else if (!ia && ib) out.push(cross(), b);
+    }
+    return out;
+  };
+  let pts = poly;
+  if (Number.isFinite(lo)) pts = clip(pts, (p) => p.x >= lo, lo);
+  if (Number.isFinite(hi) && pts.length) pts = clip(pts, (p) => p.x <= hi, hi);
+  return pts;
+}
 
 function counterRuns3d(items: PlacedItem[], bridge: boolean): Array<{ x1: number; x2: number; d: number; h: number }> {
   // corner cabinets get their own shaped counter, so exclude them from runs.
@@ -867,7 +891,7 @@ export function buildDesignGroup(design: Design, fin: FinishOption, appliances: 
         : handleModel;
       const cab = buildCabinetLocal(
         cat,
-        { w: it.w, d: it.d, h: it.h, hinge: cat.hidden ? (it.hinge === 'left' ? 'right' : 'left') : it.hinge, style: it.doorStyle ?? design.doorStyle, endL: cat.hidden ? it.endR : it.endL, endR: cat.hidden ? it.endL : it.endR, finL: it.finL, finR: it.finR, backPanel: false, cornerSide: cat.front === 'susan' || cat.front === 'corner' ? geomSide : undefined, applianceH, counterT: cT, modelKey: mref?.key, modelW: mref?.w, modelAlign: mref?.key ? modelAligns[mref.key] : undefined, handleModel: itemHandleModel, handleTab: it.handleId === 'tab', handleNone: it.handleId ? it.handleId === 'none' : design.handleId === 'none', topRowH: it.topRowH, paneled: paneledUnit(it), panelsToFloor: !!f.wall.panelsToFloor, kickFrontZ: cat.hidden ? undefined : kickPlanes.get(it.id) },
+        { w: it.w, d: it.d, h: it.h, hinge: cat.hidden ? (it.hinge === 'left' ? 'right' : 'left') : it.hinge, style: it.doorStyle ?? design.doorStyle, endL: cat.hidden ? it.endR : it.endL, endR: cat.hidden ? it.endL : it.endR, finL: it.finL, finR: it.finR, backPanel: false, cornerSide: cat.front === 'susan' || cat.front === 'corner' ? geomSide : undefined, applianceH, counterT: cT, modelKey: mref?.key, modelW: mref?.w, modelAlign: mref?.key ? modelAligns[mref.key] : undefined, handleModel: itemHandleModel, handleTab: it.handleId === 'tab', handleNone: it.handleId ? it.handleId === 'none' : design.handleId === 'none', topRowH: it.topRowH, drawerFront: it.drawerFront, drawerRows: it.drawerRows, paneled: paneledUnit(it), panelsToFloor: !!f.wall.panelsToFloor, kickFrontZ: cat.hidden ? undefined : kickPlanes.get(it.id) },
         matsFor(resolveItemFinish(fin.id, it, cat))
       );
       const exL = cat.category !== 'appliance' && it.endL ? 0.75 : 0;
@@ -1318,8 +1342,35 @@ export function buildDesignGroup(design: Design, fin: FinishOption, appliances: 
         const cut = grillCutout(cat, it.w, it.d, appliance3dModel(it.appliance, appliances)?.w);
         if (cut) holesM.push({ x1: cx - cut.bw / 2, x2: cx + cut.bw / 2, z1: it.outset + cut.zc - cut.bd / 2, z2: it.outset + cut.zc + cut.bd / 2 });
       }
+      // A manual piece spanning cabinets of different heights is split into
+      // one slab per counter run (bands along the wall), each laid on its own
+      // run — so the stone steps down over a lowered cabinet or pedestal
+      // instead of floating across at the tallest height. Band edges sit
+      // where adjacent runs meet; the end bands take the piece's overhangs.
+      const bands = runs3d
+        .slice()
+        .sort((a, b) => a.x1 - b.x1)
+        .map((q, i, arr) => ({
+          lo: i === 0 ? -Infinity : (arr[i - 1].x2 + q.x1) / 2,
+          hi: i === arr.length - 1 ? Infinity : (q.x2 + arr[i + 1].x1) / 2,
+          h: q.h,
+        }));
+      const pieces: Array<{ poly: CounterPt[]; h: number }> = [];
       for (const poly of manualShape.polys) {
         if (poly.length < 3) continue;
+        const pxMin = Math.min(...poly.map((q) => q.x));
+        const pxMax = Math.max(...poly.map((q) => q.x));
+        const under = bands.filter((b) => b.hi > pxMin + 0.1 && b.lo < pxMax - 0.1);
+        if (under.length <= 1) {
+          pieces.push({ poly, h: under[0]?.h ?? rTall.h });
+          continue;
+        }
+        for (const b of under) {
+          const clipped = clipPolyX(poly, b.lo, b.hi);
+          if (clipped.length >= 3) pieces.push({ poly: clipped, h: b.h });
+        }
+      }
+      for (const { poly, h: pieceH } of pieces) {
         const shp = new THREE.Shape();
         shp.moveTo(poly[0].x, poly[0].z);
         for (let i = 1; i < poly.length; i++) shp.lineTo(poly[i].x, poly[i].z);
@@ -1339,7 +1390,7 @@ export function buildDesignGroup(design: Design, fin: FinishOption, appliances: 
         }
         const geo = new THREE.ExtrudeGeometry(shp, { depth: cT, bevelEnabled: false });
         geo.rotateX(Math.PI / 2);
-        geo.translate(0, rTall.h + cT, 0);
+        geo.translate(0, pieceH + cT, 0);
         const slab = new THREE.Mesh(geo, slabMatM);
         slab.castShadow = slab.receiveShadow = true;
         slab.position.copy(origin);
@@ -1352,8 +1403,10 @@ export function buildDesignGroup(design: Design, fin: FinishOption, appliances: 
       // Overhang only exposed run ends. Where another cabinet abuts (e.g. a
       // shorter neighbour in its own run), keep the counter flush so it doesn't
       // cut over the adjoining cabinet.
-      const leftAbut = floorItems.some((o) => Math.abs(o.x + footprintW(o) - r.x1) < 0.75);
-      const rightAbut = floorItems.some((o) => Math.abs(o.x - r.x2) < 0.75);
+      // A SHORTER neighbour (pedestal, lowered cabinet) leaves this end
+      // exposed above it, so it keeps the nose overhang.
+      const leftAbut = counterEndHidden(floorItems, r.x1, 'left', r.h);
+      const rightAbut = counterEndHidden(floorItems, r.x2, 'right', r.h);
       // At an owned dead corner, run the counter to the wall corner so the dead
       // square is covered (the run that reaches that end is the one extended).
       const fillStart = ext.start && r.x1 <= wr.start + 1;

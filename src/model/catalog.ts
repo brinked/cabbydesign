@@ -140,6 +140,42 @@ const SINK_NOTE = 'Sink cabinet should be 3" wider than the sink.';
  *  shallowest slide the shop stocks is 14", which needs a 16" box. */
 export const DRAWER_MIN_D = 16;
 
+/** Pantry: one tall door up to this width, a pair past it. */
+export const PANTRY_TWO_DOOR_OVER = 24;
+/** Widest pull-out tray the shop builds — a cabinet wider than this can't
+ *  take trays (the slide-mounted box would span more than one door bay). */
+export const TRAY_MAX_W = 40;
+
+/** Per-drawer upcharge when a grill/griddle/burner cabinet swaps its doors
+ *  for drawers (the item editor's "Drawers instead of doors" option). */
+export const DRAWER_FRONT_CHARGE = 200;
+/** How many drawers that swap yields for a front kind: `rows` full-width
+ *  stacked drawers (2 by default, 1 for a height-limited cabinet) on the
+ *  2-door grill/griddle/burner, that many per side on the 4-door.
+ *  0 = the option doesn't apply to this front. */
+export function drawerFrontCount(front: CatalogItem['front'], rows: 1 | 2 = 2): number {
+  switch (front) {
+    case 'grill':
+    case 'griddle':
+    case 'burner':
+      return rows;
+    case 'grill4':
+    case 'griddle4':
+      return rows * 2;
+    default:
+      return 0;
+  }
+}
+
+/** Pull-out trays this cabinet accepts as configured: the catalog allowance,
+ *  or none once the cabinet is wider than TRAY_MAX_W or its doors have been
+ *  swapped for drawers. */
+export function maxTraysFor(cat: CatalogItem, it: { w: number; drawerFront?: boolean }): number {
+  if (it.w > TRAY_MAX_W + 0.001) return 0;
+  if (it.drawerFront && drawerFrontCount(cat.front) > 0) return 0;
+  return cat.maxTrays ?? 0;
+}
+
 const STORAGE_DRAWER_FRONTS: string[] = ['drawers3', 'drawers4', 'doordrawer', 'door2drawer', 'trash', 'trashdrawer', 'propanedrawer', 'grilldrawer', 'sinkdrawer', 'coolerdrawer'];
 
 /** Whether a front carries a storage drawer or pull-out (so DRAWER_MIN_D
@@ -156,18 +192,18 @@ const BASE_CATALOG: CatalogItem[] = [
   { id: 'base-2door1drawer', name: '2-Door 1-Drawer Base', category: 'base', front: 'door2drawer', lane: 'floor', w: 30, d: 24, h: BASE_H, minW: 24, maxW: 42, stepW: 3, minD: DRAWER_MIN_D, counter: true, formula: DRAWER1, maxTrays: 2 },
   { id: 'base-drawer3', name: '3-Drawer Base', category: 'base', front: 'drawers3', lane: 'floor', w: 18, d: 24, h: BASE_H, minW: 12, maxW: 36, stepW: 3, minD: DRAWER_MIN_D, counter: true, formula: DRAWER3 },
   { id: 'base-drawer4', name: '4-Drawer Base', category: 'base', front: 'drawers4', lane: 'floor', w: 18, d: 24, h: BASE_H, minW: 12, maxW: 30, stepW: 3, minD: DRAWER_MIN_D, counter: true, formula: DRAWER4 },
-  { id: 'base-sink', name: '2-Door Sink Base (False Front)', category: 'base', front: 'sink', lane: 'floor', w: 33, d: 24, h: BASE_H, minW: 24, maxW: 42, stepW: 3, counter: true, formula: BOX, note: SINK_NOTE },
-  { id: 'base-sink2', name: '2-Door Sink Base', category: 'base', front: 'sink2', lane: 'floor', w: 33, d: 24, h: BASE_H, minW: 24, maxW: 42, stepW: 3, counter: true, formula: BOX, note: SINK_NOTE },
+  { id: 'base-sink', name: '2-Door Sink Base (False Front)', category: 'base', front: 'sink', lane: 'floor', w: 33, d: 24, h: BASE_H, minW: 24, maxW: 42, stepW: 3, counter: true, formula: BOX, maxTrays: 2, note: SINK_NOTE },
+  { id: 'base-sink2', name: '2-Door Sink Base', category: 'base', front: 'sink2', lane: 'floor', w: 33, d: 24, h: BASE_H, minW: 24, maxW: 42, stepW: 3, counter: true, formula: BOX, maxTrays: 2, note: SINK_NOTE },
   { id: 'base-sink-drawers', name: 'Sink Base (2-Drawer)', category: 'base', front: 'sinkdrawer', lane: 'floor', w: 33, d: 24, h: BASE_H, minW: 24, maxW: 42, stepW: 3, counter: true, formula: BOX, note: 'Two stacked drawers aligned with the 2-drawer grill cabinet; the top row is a false front under the basin.' },
-  { id: 'base-sink1', name: '1-Door Sink Base', category: 'base', front: 'sink1', lane: 'floor', w: 18, d: 24, h: BASE_H, minW: 15, maxW: 24, stepW: 3, counter: true, formula: BOX, note: SINK_NOTE },
-  { id: 'base-sink1f', name: '1-Door Sink Base (False Front)', category: 'base', front: 'sink1f', lane: 'floor', w: 18, d: 24, h: BASE_H, minW: 15, maxW: 24, stepW: 3, counter: true, formula: BOX, note: SINK_NOTE },
+  { id: 'base-sink1', name: '1-Door Sink Base', category: 'base', front: 'sink1', lane: 'floor', w: 18, d: 24, h: BASE_H, minW: 15, maxW: 24, stepW: 3, counter: true, formula: BOX, maxTrays: 2, note: SINK_NOTE },
+  { id: 'base-sink1f', name: '1-Door Sink Base (False Front)', category: 'base', front: 'sink1f', lane: 'floor', w: 18, d: 24, h: BASE_H, minW: 15, maxW: 24, stepW: 3, counter: true, formula: BOX, maxTrays: 2, note: SINK_NOTE },
   { id: 'base-cooktop', name: 'Cooktop Base', category: 'base', front: 'cooktop', lane: 'floor', w: 33, d: 24, h: BASE_H, minW: 24, maxW: 42, stepW: 3, counter: true, topGearH: 1, formula: BOX, note: 'False front + doors, built to carry a drop-in cooktop. Cooktop should be narrower than the cabinet.' },
   { id: 'base-corner', name: 'Diagonal Corner Base', category: 'base', front: 'corner', lane: 'floor', w: 36, d: 36, h: BASE_H, minW: 33, maxW: 39, stepW: 3, minD: 33, maxD: 39, counter: true, formula: BOX },
   { id: 'base-susan', name: 'Lazy Susan (L-Shape)', category: 'base', front: 'susan', lane: 'floor', w: 36, d: 36, h: BASE_H, minW: 33, maxW: 39, stepW: 3, minD: 33, maxD: 39, counter: true, formula: BOX },
   { id: 'base-blindl', name: 'Left Blind Corner Base', category: 'base', front: 'blindl', lane: 'floor', w: 42, d: 24, h: BASE_H, minW: 39, maxW: 48, stepW: 3, counter: true, formula: BOX },
   { id: 'base-blindr', name: 'Right Blind Corner Base', category: 'base', front: 'blindr', lane: 'floor', w: 42, d: 24, h: BASE_H, minW: 39, maxW: 48, stepW: 3, counter: true, formula: BOX },
   { id: 'base-open', name: 'Open Shelf Base', category: 'base', front: 'open', lane: 'floor', w: 30, d: 24, h: BASE_H, minW: 18, maxW: 42, stepW: 3, counter: true, formula: BOX },
-  { id: 'base-pedestal', name: 'Pedestal Cabinet', category: 'base', front: 'door2', lane: 'floor', w: 30, d: 24, h: 20, minW: 18, maxW: 42, stepW: 3, minH: 18, maxH: 34.5, counter: true, formula: WALLBOX, note: 'Short riser base — 20" tall by default (min 18").' },
+  { id: 'base-pedestal', name: 'Pedestal Cabinet', category: 'base', front: 'door2', lane: 'floor', w: 30, d: 24, h: 20, minW: 18, maxW: 42, stepW: 3, minH: 18, maxH: 34.5, counter: true, formula: WALLBOX, maxTrays: 2, note: 'Short riser base — 20" tall by default (min 18").' },
   { id: 'base-trash', name: 'Trash Pull-Out', category: 'base', front: 'trash', lane: 'floor', w: 15, d: 24, h: BASE_H, minW: 15, maxW: 18, stepW: 3, minD: DRAWER_MIN_D, counter: true, formula: BOX },
   { id: 'base-trashdrawer', name: 'Trash Pull-Out + Drawer', category: 'base', front: 'trashdrawer', lane: 'floor', w: 18, d: 24, h: BASE_H, minW: 15, maxW: 21, stepW: 3, minD: DRAWER_MIN_D, counter: true, formula: DRAWER1 },
 
@@ -179,9 +215,9 @@ const BASE_CATALOG: CatalogItem[] = [
   { id: 'wall-susan', name: 'Lazy Susan Wall (L-Shape)', category: 'wall', front: 'susan', lane: 'upper', w: 24, d: 24, h: 30, minW: 24, maxW: 30, stepW: 3, minD: 21, maxD: 27, counter: false, formula: WALLBOX, mount: 54 },
 
   // ---------- Tall cabinets ----------
-  { id: 'tall-pantry', name: 'Pantry', category: 'tall', front: 'pantry', lane: 'floor', w: 24, d: 24, h: 84, minW: 18, maxW: 36, stepW: 3, counter: false, formula: BOX },
-  { id: 'tall-2door', name: '2-Door Tall', category: 'tall', front: 'door2', lane: 'floor', w: 30, d: 24, h: 84, minW: 24, maxW: 36, stepW: 3, counter: false, formula: BOX },
-  { id: 'tall-broom', name: 'Utility / Broom', category: 'tall', front: 'door1', lane: 'floor', w: 18, d: 12, h: 84, minW: 18, maxW: 24, stepW: 3, counter: false, formula: BOX },
+  { id: 'tall-pantry', name: 'Pantry', category: 'tall', front: 'pantry', lane: 'floor', w: 24, d: 24, h: 84, minW: 18, maxW: 36, stepW: 3, counter: false, formula: BOX, maxTrays: 2, note: `One tall door up to ${PANTRY_TWO_DOOR_OVER}″ (hinge side selectable), a pair past that.` },
+  { id: 'tall-2door', name: '2-Door Tall', category: 'tall', front: 'door2', lane: 'floor', w: 30, d: 24, h: 84, minW: 24, maxW: 36, stepW: 3, counter: false, formula: BOX, maxTrays: 2 },
+  { id: 'tall-broom', name: 'Utility / Broom', category: 'tall', front: 'door1', lane: 'floor', w: 18, d: 12, h: 84, minW: 18, maxW: 24, stepW: 3, counter: false, formula: BOX, maxTrays: 2 },
   { id: 'tall-appliance', name: 'Built-In Oven/Microwave Cabinet', category: 'tall', front: 'applianceoven', lane: 'floor', w: 33, d: 24, h: 84, minW: 30, maxW: 36, stepW: 3, minH: 78, maxH: 96, counter: false, formula: BOX, note: 'Bottom drawer, oven/microwave opening, top doors.' },
   { id: 'tall-fridge', name: 'Built-In Refrigerator Cabinet', category: 'tall', front: 'fridgetall', lane: 'floor', w: 36, d: 24, h: 84, minW: 30, maxW: 48, stepW: 3, minH: 78, maxH: 96, counter: false, formula: BOX, note: '2 doors over a built-in refrigerator opening.' },
 
@@ -190,13 +226,13 @@ const BASE_CATALOG: CatalogItem[] = [
   // + apron + doors); the countertop does not run over them. Only the 2-door
   // versions appear in the Add picker — widening one past 41" auto-converts it
   // to the 4-door version (and back). See store.autoFourDoor / FOUR_DOOR_AT.
-  { id: 'out-grill', name: 'Grill Cabinet', category: 'outdoor', front: 'grill', lane: 'floor', w: 36, d: 27, h: BASE_H, minW: 30, maxW: 48, stepW: 2, counter: true, topGearH: 12, formula: BOX, applianceCat: 'grill', note: 'Over 41″ wide it becomes the 4-door version automatically.' },
-  { id: 'out-grill4', name: 'Large Grill Cabinet (4-Door)', category: 'outdoor', front: 'grill4', lane: 'floor', w: 48, d: 30, h: BASE_H, minW: 40, maxW: 60, stepW: 2, counter: true, topGearH: 12, formula: GRILL4, applianceCat: 'grill', hideFromAdd: true, note: 'At 41″ or under it becomes the 2-door version automatically.' },
+  { id: 'out-grill', name: 'Grill Cabinet', category: 'outdoor', front: 'grill', lane: 'floor', w: 36, d: 27, h: BASE_H, minW: 30, maxW: 48, stepW: 2, counter: true, topGearH: 12, formula: BOX, applianceCat: 'grill', maxTrays: 2, note: 'Over 41″ wide it becomes the 4-door version automatically.' },
+  { id: 'out-grill4', name: 'Large Grill Cabinet (4-Door)', category: 'outdoor', front: 'grill4', lane: 'floor', w: 48, d: 30, h: BASE_H, minW: 40, maxW: 60, stepW: 2, counter: true, topGearH: 12, formula: GRILL4, applianceCat: 'grill', hideFromAdd: true, maxTrays: 2, note: 'At 41″ or under it becomes the 2-door version automatically.' },
   { id: 'out-grill-drawers', name: 'Grill Cabinet (2-Drawer)', category: 'outdoor', front: 'grilldrawer', lane: 'floor', w: 36, d: 27, h: BASE_H, minW: 30, maxW: 48, stepW: 2, counter: true, topGearH: 12, formula: BOX, applianceCat: 'grill', note: 'Two full-width stacked drawers under the grill instead of doors.' },
-  { id: 'out-griddle', name: 'Griddle Cabinet', category: 'outdoor', front: 'griddle', lane: 'floor', w: 36, d: 27, h: BASE_H, minW: 30, maxW: 48, stepW: 2, counter: true, topGearH: 6, formula: BOX, applianceCat: 'griddle', note: 'Over 41″ wide it becomes the 4-door version automatically.' },
-  { id: 'out-griddle4', name: 'Large Griddle Cabinet (4-Door)', category: 'outdoor', front: 'griddle4', lane: 'floor', w: 48, d: 27, h: BASE_H, minW: 40, maxW: 60, stepW: 2, counter: true, topGearH: 6, formula: GRILL4, applianceCat: 'griddle', hideFromAdd: true, note: 'At 41″ or under it becomes the 2-door version automatically.' },
-  { id: 'out-burner', name: 'Side Burner Cabinet', category: 'outdoor', front: 'burner', lane: 'floor', w: 18, d: 27, h: BASE_H, minW: 15, maxW: 24, stepW: 3, counter: true, topGearH: 6, formula: BOX, applianceCat: 'sideburner' },
-  { id: 'out-power', name: 'Power Burner Cabinet', category: 'outdoor', front: 'burner', lane: 'floor', w: 24, d: 27, h: BASE_H, minW: 18, maxW: 30, stepW: 3, counter: true, topGearH: 6, formula: BOX, applianceCat: 'powerburner' },
+  { id: 'out-griddle', name: 'Griddle Cabinet', category: 'outdoor', front: 'griddle', lane: 'floor', w: 36, d: 27, h: BASE_H, minW: 30, maxW: 48, stepW: 2, counter: true, topGearH: 6, formula: BOX, applianceCat: 'griddle', maxTrays: 2, note: 'Over 41″ wide it becomes the 4-door version automatically.' },
+  { id: 'out-griddle4', name: 'Large Griddle Cabinet (4-Door)', category: 'outdoor', front: 'griddle4', lane: 'floor', w: 48, d: 27, h: BASE_H, minW: 40, maxW: 60, stepW: 2, counter: true, topGearH: 6, formula: GRILL4, applianceCat: 'griddle', hideFromAdd: true, maxTrays: 2, note: 'At 41″ or under it becomes the 2-door version automatically.' },
+  { id: 'out-burner', name: 'Side Burner Cabinet', category: 'outdoor', front: 'burner', lane: 'floor', w: 18, d: 27, h: BASE_H, minW: 15, maxW: 24, stepW: 3, counter: true, topGearH: 6, formula: BOX, applianceCat: 'sideburner', maxTrays: 2 },
+  { id: 'out-power', name: 'Power Burner Cabinet', category: 'outdoor', front: 'burner', lane: 'floor', w: 24, d: 27, h: BASE_H, minW: 18, maxW: 30, stepW: 3, counter: true, topGearH: 6, formula: BOX, applianceCat: 'powerburner', maxTrays: 2 },
   { id: 'out-propane', name: 'Propane Pull-Out', category: 'outdoor', front: 'propane', lane: 'floor', w: 18, d: 24, h: BASE_H, minW: 15, maxW: 24, stepW: 3, counter: true, formula: BOX },
   { id: 'out-propanedrawer', name: 'Propane Pull-Out + Drawer', category: 'outdoor', front: 'propanedrawer', lane: 'floor', w: 18, d: 24, h: BASE_H, minW: 15, maxW: 24, stepW: 3, minD: DRAWER_MIN_D, counter: true, formula: DRAWER1 },
   // Fridge / ice-maker "openings" are just spaces sized to the appliance — no
